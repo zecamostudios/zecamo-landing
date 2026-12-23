@@ -2,11 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { ContactSchema } from "@/lib/validations/contact";
 import { createServiceClient } from "@/lib/supabase/server";
-
-// In-memory rate limiter (resets on cold start — acceptable for basic spam prevention)
-const rateMap = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT = 5;
-const RATE_WINDOW_MS = 10 * 60 * 1000;
+import { TOPES, ipDelPedido } from "@/lib/seguridad/tope";
+import { pedidoDentroDelTope } from "@/lib/seguridad/tope-servidor";
 
 function escapeHtml(s: string): string {
   return s
@@ -18,22 +15,13 @@ function escapeHtml(s: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  // ── Rate limiting ───────────────────────────────────────────
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "anonymous";
-  const now = Date.now();
-  const entry = rateMap.get(ip);
-
-  if (entry && now < entry.resetAt) {
-    if (entry.count >= RATE_LIMIT) {
-      return NextResponse.json(
-        { error: "Demasiadas solicitudes. Intentá de nuevo en 10 minutos." },
-        { status: 429 }
-      );
-    }
-    entry.count++;
-  } else {
-    rateMap.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
+  // ── Rate limiting (B-L5: en la base, ya no en memoria) ─────
+  const ip = ipDelPedido(req.headers);
+  if (!(await pedidoDentroDelTope(req.headers, TOPES.contactoIp))) {
+    return NextResponse.json(
+      { error: "Demasiadas solicitudes. Intentá de nuevo en 10 minutos." },
+      { status: 429 }
+    );
   }
 
   // ── Parse + validate ────────────────────────────────────────

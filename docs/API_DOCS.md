@@ -54,7 +54,7 @@ Recibe el formulario de contacto, guarda el lead en Supabase y envía notificaci
 }
 ```
 
-**Rate limiting:** 5 requests por IP cada 10 minutos — `Map<ip, {count, resetAt}>` en memoria (se resetea en cold start).
+**Rate limiting:** 5 requests por IP cada 10 minutos, contado en la base con `tope_pedidos` (migración 00003). Ver `docs/03-security.md`.
 
 **Seguridad:**
 - Validación server-side con Zod (no se confía en el cliente)
