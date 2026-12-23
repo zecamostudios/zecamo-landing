@@ -90,16 +90,24 @@ function escapeHtml(s: string): string {
 
 ## Rate Limiting
 
-El endpoint `POST /api/contact` usa rate limiting in-memory:
+Desde la auditoría «como un atacante» del 22/12/2026 (M2 y B-L5) el tope vive **en la base**, no en memoria:
+`src/lib/seguridad/tope.ts` + la función `public.tope_pedidos` (migración `00003`), que suma y compara en un solo
+`INSERT … ON CONFLICT … RETURNING` (50 pedidos a la vez contra un tope de 8: entran 8). Se guarda un HMAC de la IP,
+nunca la IP. Solo la `service_role` la puede ejecutar.
 
-```typescript
-// src/app/api/contact/route.ts
-const rateMap = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT = 5;          // máximo 5 requests
-const RATE_WINDOW_MS = 600_000; // por IP por 10 minutos
-```
+| Ruta | Tope |
+|---|---|
+| `POST /api/contact` | 5 por IP cada 10 min |
+| `POST /api/chat` | 20 por IP cada 10 min, y 600 por día entre todos (techo de gasto de OpenAI) |
 
-**Limitaciones:** se resetea en cold start de Vercel. Suficiente para MVP. Para producción con mucho tráfico, migrar a `@upstash/ratelimit` + Vercel KV.
+Si la base no contesta (por ejemplo, antes de aplicar la `00003`), cae al tope en memoria de antes y lo deja en el log.
+`TOPE_SAL` (opcional) es la sal del HMAC; si falta, se usa la service role.
+
+### El chat (`/api/chat`)
+- Acepta solo `role: user` y `assistant`. Un `system` (o cualquier otro) da **400**: pisaría las instrucciones del bot.
+- Cada mensaje se corta a 1.000 caracteres y se mandan los últimos 10. El último tiene que ser del usuario.
+- El único `system` que llega a OpenAI es el nuestro. Lógica en `src/lib/seguridad/chat.ts`, probada en `tests/chat.test.mjs`.
+- Red de abajo, en la cuenta de OpenAI (no es código): límite de gasto mensual del proyecto.
 
 ### Uso de `createServiceClient()` en el API route
 
